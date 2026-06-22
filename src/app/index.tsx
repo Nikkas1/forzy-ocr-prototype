@@ -1,98 +1,118 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
+import { useState } from 'react';
+import { ActivityIndicator, Button, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+export default function App() {
+  const [image, setImage] = useState<string | null>(null);
+  const [extractedText, setExtractedText] = useState<string>('');
+  const [loading, setLoading] = useState<boolean>(false);
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+  const processOCR = async (base64Image: string) => {
+    setLoading(true);
+    setExtractedText('');
+    
+    try {
+      const data = new FormData();
+      data.append('base64Image', `data:image/jpeg;base64,${base64Image}`);
+      data.append('language', 'por');
+      data.append('isOverlayRequired', 'false');
+
+      const response = await fetch('https://api.ocr.space/parse/image', {
+        method: 'POST',
+        headers: {
+          apikey: 'helloworld',
+          // O "User-Agent" ajuda a contornar bloqueios de segurança
+          'User-Agent': 'Mozilla/5.0', 
+        },
+        body: data,
+      });
+
+      const result = await response.json();
+      
+      if (result.IsErroredOnProcessing) {
+        setExtractedText('Erro no motor OCR. Tente uma imagem com mais luz.');
+      } else {
+        setExtractedText(result.ParsedResults?.[0]?.ParsedText || 'Nenhum texto detectado.');
+      }
+    } catch (error) {
+      setExtractedText('Erro de rede. A API pode estar lotada, tente novamente em um instante.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // AGORA a função está declarada corretamente dentro do componente
+  const pickImage = async () => {
+    let result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true, 
+      aspect: [4, 3],
+      base64: true, 
+      quality: 0.1, 
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      setImage(result.assets[0].uri);
+      processOCR(result.assets[0].base64 as string);
+    }
+  };
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.title}>Protótipo Forzy OCR</Text>
+      
+      <Button title="Escanear Texto" onPress={pickImage} />
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+      {image && <Image source={{ uri: image }} style={styles.image} />}
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      {loading && <ActivityIndicator size="large" color="#0000ff" style={{ marginTop: 20 }} />}
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+      {extractedText !== '' && !loading && (
+        <View style={styles.resultContainer}>
+          <Text style={styles.subtitle}>Texto Extraído:</Text>
+          <Text style={styles.text}>{extractedText}</Text>
+        </View>
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+  container: { 
+    flexGrow: 1, 
+    alignItems: 'center', 
+    padding: 20, 
+    paddingTop: 60,
+    backgroundColor: '#fff'
   },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+  title: { 
+    fontSize: 24, 
+    fontWeight: 'bold', 
+    marginBottom: 30 
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+  image: { 
+    width: 300, 
+    height: 300, 
+    resizeMode: 'contain', 
+    marginVertical: 20 
   },
-  title: {
-    textAlign: 'center',
+  resultContainer: { 
+    width: '100%', 
+    marginTop: 20, 
+    padding: 15, 
+    backgroundColor: '#f8f9fa', 
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#dee2e6'
   },
-  code: {
-    textTransform: 'uppercase',
+  subtitle: { 
+    fontSize: 18, 
+    fontWeight: 'bold', 
+    marginBottom: 10,
+    color: '#333'
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  text: { 
+    fontSize: 16,
+    color: '#444' 
   },
 });
